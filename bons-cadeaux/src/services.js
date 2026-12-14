@@ -1,21 +1,20 @@
 // Emails (SMTP ou mode démo) et paiements (Stripe Checkout + Stripe Connect, ou mode démo).
 const nodemailer = require('nodemailer');
-const { one, all, run } = require('./db');
+const { sql } = require('./db');
 
 // ---------- Emails ----------
 const transport = process.env.SMTP_URL ? nodemailer.createTransport(process.env.SMTP_URL) : null;
 const FROM = process.env.MAIL_FROM || 'Offrio <bons@offrio.local>';
 
 async function sendMail({ to, subject, html, merchantId = null, cardId = null, replyTo }) {
-  const r = run('INSERT INTO emails (merchant_id, gift_card_id, to_addr, subject, html) VALUES (?,?,?,?,?)',
-    merchantId, cardId, to, subject, html);
-  const id = Number(r.lastInsertRowid);
-  if (!transport) { run("UPDATE emails SET status = 'démo' WHERE id = ?", id); return; }
+  const [{ id }] = await sql`insert into emails (merchant_id, gift_card_id, to_addr, subject, html, status)
+    values (${merchantId}, ${cardId}, ${to}, ${subject}, ${html}, ${transport ? 'en attente' : 'démo'}) returning id`;
+  if (!transport) return;
   try {
     await transport.sendMail({ from: FROM, to, subject, html, replyTo });
-    run("UPDATE emails SET status = 'envoyé' WHERE id = ?", id);
+    await sql`update emails set status = 'envoyé' where id = ${id}`;
   } catch (err) {
-    run("UPDATE emails SET status = 'échec', error = ? WHERE id = ?", String(err.message).slice(0, 300), id);
+    await sql`update emails set status = 'échec', error = ${String(err.message).slice(0, 300)} where id = ${id}`;
   }
 }
 
@@ -45,7 +44,7 @@ async function createCheckout({ order, merchant, baseUrl, description }) {
     };
   }
   const session = await stripe.checkout.sessions.create(params);
-  run('UPDATE orders SET stripe_session_id = ? WHERE id = ?', session.id, order.id);
+  await sql`update orders set stripe_session_id = ${session.id} where id = ${order.id}`;
   return session.url;
 }
 
@@ -67,7 +66,7 @@ async function connectLink(merchant, baseUrl) {
       capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
     });
     accountId = acct.id;
-    run('UPDATE merchants SET stripe_account_id = ? WHERE id = ?', accountId, merchant.id);
+    await sql`update merchants set stripe_account_id = ${accountId} where id = ${merchant.id}`;
   }
   const link = await stripe.accountLinks.create({
     account: accountId, type: 'account_onboarding',

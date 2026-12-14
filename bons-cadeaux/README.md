@@ -34,31 +34,52 @@ Un équivalent de Gift Up, en français, pour vendre des bons cadeaux sur n'impo
 - Envoi des bons programmés.
 - Rappel au destinataire 30 jours avant l'expiration.
 
-## Lancer en local
+## Architecture
+
+- **Vercel** : héberge l'application (une fonction Node.js qui fait tourner Express, `api/index.js`) et les fichiers statiques (`public/static`). Une tâche planifiée (`vercel.json`) appelle `/cron` chaque matin vers 9 h, heure de Paris : envoi des bons programmés et rappels d'expiration.
+- **Supabase** : base de données Postgres. Le schéma est dans `supabase/migrations/001_offrio.sql`. La sécurité au niveau des lignes (RLS) est activée sans règle : la clé publique ne donne accès à rien, seul le serveur lit et écrit.
+- **Stripe** : paiement par Stripe Checkout. Avec Stripe Connect, l'argent va directement au commerçant et la commission revient à la plateforme. Sans compte Connect, comme pour ta propre love room, l'argent arrive sur le compte de la plateforme.
+
+## Mise en ligne (Vercel + Supabase + Stripe en mode test)
+
+### 1. Supabase (5 min)
+1. Sur supabase.com : **New project**, région **Paris (eu-west-3)**. Note le mot de passe de la base.
+2. **SQL Editor > New query** : colle tout le fichier `supabase/migrations/001_offrio.sql`, puis **Run**.
+3. **Project Settings > Database > Connection string > Transaction pooler** (port 6543) : copie l'URL et remplace `[YOUR-PASSWORD]` par le mot de passe. C'est la valeur de `DATABASE_URL`.
+
+### 2. Vercel (5 min)
+1. Sur vercel.com : **Add New > Project**, importe le dépôt GitHub `second-brain`.
+2. **Root Directory** : `bons-cadeaux`. Framework : **Other**. Ne touche à rien d'autre.
+3. **Environment Variables** : ajoute celles de `.env.example`.
+   - `DATABASE_URL` : l'URL Supabase de l'étape 1.
+   - `SESSION_SECRET`, `CRON_SECRET`, `ADMIN_TOKEN` : trois longues chaînes aléatoires différentes.
+   - `STRIPE_SECRET_KEY` : la clé de **test** du compte immo fuel / formation (`sk_test_…`, Stripe > Développeurs > Clés API, avec « Mode test » activé).
+4. **Deploy**. L'adresse du site s'affiche (par exemple `offrio-xxx.vercel.app`). Vérifie `https://…/sante` : il doit répondre `{"ok":true}`.
+
+### 3. Webhook Stripe (3 min)
+1. Stripe, en mode test : **Développeurs > Webhooks > Ajouter un endpoint**.
+2. URL : `https://ton-adresse-vercel/webhooks/stripe`. Événements : `checkout.session.completed` et `checkout.session.async_payment_succeeded`.
+3. Copie le secret de signature (`whsec_…`) dans la variable Vercel `STRIPE_WEBHOOK_SECRET`, puis **Redeploy**.
+
+### 4. Tester un achat
+Carte de test Stripe : `4242 4242 4242 4242`, n'importe quelle date future, n'importe quel code.
+
+### Passer en réel plus tard
+Remplace les clés `sk_test_`/`whsec_` de test par les clés réelles, active **Stripe Connect** sur le compte (nécessaire pour que d'autres commerçants soient payés directement), branche un SMTP (`SMTP_URL`) et un nom de domaine.
+
+## Développer en local
+
+Il faut Node 20+ et une base Postgres (le projet Supabase convient aussi).
 
 ```bash
 cd bons-cadeaux
 npm install
-npm start          # http://localhost:3000
-npm test           # parcours complet testé automatiquement
+cp .env.example .env      # puis remplir DATABASE_URL au minimum
+npm run dev               # http://localhost:3000
+TEST_DATABASE_URL=postgres://… npm test   # ⚠ la base de test est vidée à chaque lancement
 ```
 
-Sans clés Stripe ni SMTP, l'application tourne en **mode démo** :
-- les paiements sont simulés ;
-- les emails ne partent pas, mais ils sont visibles dans « Emails envoyés ».
-
-La boutique d'exemple est sur `/s/demo`.
-
-## Passer en production
-
-1. **Hébergement** : n'importe quel hébergeur Node.js avec un disque persistant pour la base SQLite (Render, Railway, Fly.io, un VPS…). Node 22.13 ou plus récent est requis.
-2. **Configuration** : copier `.env.example` vers `.env` et remplir les valeurs. Elles doivent être chargées dans l'environnement du serveur, par exemple avec l'interface de l'hébergeur ou `node --env-file=.env src/server.js`.
-3. **Stripe** :
-   - activer Stripe Connect dans le tableau de bord Stripe ;
-   - mettre la clé secrète dans `STRIPE_SECRET_KEY` ;
-   - créer un webhook vers `https://ton-domaine/webhooks/stripe` sur l'événement `checkout.session.completed`, et mettre son secret dans `STRIPE_WEBHOOK_SECRET`.
-4. **Emails** : un SMTP transactionnel (Brevo, Postmark, Mailjet…) dans `SMTP_URL`.
-5. **Ta love room** : crée ton compte, ajoute tes prestations, puis colle le bouton depuis « Intégrer à mon site ».
+Sans clé Stripe ni SMTP, l'application tourne en **mode démo** : paiements simulés, emails visibles dans « Emails envoyés ».
 
 ## À valider avant d'ouvrir aux autres commerçants
 
@@ -70,11 +91,15 @@ La boutique d'exemple est sur `/s/demo`.
 ## Structure
 
 ```
-src/server.js    routes, sessions, webhooks, tâches planifiées
-src/core.js      règles métier : codes, montants, émission, utilisation, commandes
-src/views.js     pages HTML et emails
-src/services.js  Stripe et envoi d'emails
-src/db.js        schéma SQLite
-public/          styles, aperçu en direct, widget à intégrer
-test/            test du parcours complet
+api/index.js                 point d'entrée Vercel
+vercel.json                  redirections et tâche planifiée quotidienne
+supabase/migrations/         schéma de la base (à coller dans Supabase)
+src/app.js                   routes, sessions, webhook Stripe, tâche /cron
+src/core.js                  règles métier : codes, montants, émission, utilisation, commandes
+src/views.js                 pages HTML et emails
+src/services.js              Stripe et envoi d'emails
+src/db.js                    connexion Postgres
+src/server.js                lancement en local
+public/static/               styles, aperçu en direct, widget à intégrer
+test/                        test du parcours complet
 ```

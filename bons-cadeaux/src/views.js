@@ -4,7 +4,7 @@ const { money, cardState, FEE_PERCENT, FEE_MIN } = require('./core');
 const BRAND = process.env.BRAND_NAME || 'Offrio';
 
 const e = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const date = (s) => (s ? new Date(s.replace(' ', 'T') + 'Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '—');
+const date = (d) => (d ? new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Paris' }) : '—');
 const pct = (n) => String(n).replace('.', ',');
 
 const DESIGNS = {
@@ -232,7 +232,7 @@ function demoPay({ order, merchant }) {
 }
 
 function thanks({ order, cards, merchant }) {
-  const p = JSON.parse(order.payload);
+  const p = order.payload;
   const scheduled = p.card.deliver_at;
   const toRecipient = p.card.recipient_email;
   const body = `<main class="wrap thanks">
@@ -407,7 +407,7 @@ function promosPage({ merchant, promos, msg, err }) {
   return dash({ merchant, active: 'promos', title: 'Codes promo', msg, err, content: `
   ${promos.length ? `<div class="table-wrap"><table><thead><tr><th>Code</th><th>Remise</th><th>Utilisations</th><th>Expire</th><th></th></tr></thead><tbody>
   ${promos.map((p) => `<tr><td class="mono">${e(p.code)}</td><td>${p.percent_off ? p.percent_off + ' %' : money(p.amount_off, merchant.currency)}</td>
-    <td>${p.uses}${p.max_uses ? ' / ' + p.max_uses : ''}</td><td>${p.expires_at ? e(p.expires_at) : '—'}</td>
+    <td>${p.uses}${p.max_uses ? ' / ' + p.max_uses : ''}</td><td>${date(p.expires_at)}</td>
     <td><form method="post" action="/tableau/promos/${p.id}/supprimer"><button class="linklike danger">Supprimer</button></form></td></tr>`).join('')}
   </tbody></table></div>` : '<p class="empty">Aucun code promo.</p>'}
   <h2>Nouveau code</h2>
