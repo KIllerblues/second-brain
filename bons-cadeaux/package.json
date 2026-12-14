@@ -1,0 +1,23 @@
+{
+  "name": "offrio",
+  "version": "1.0.0",
+  "description": "Plateforme de bons cadeaux en ligne multi-commerçants (vente, envoi, validation, commission plateforme).",
+  "main": "src/server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node --no-warnings src/server.js",
+    "dev": "node --no-warnings --watch src/server.js",
+    "test": "node --no-warnings --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "dependencies": {
+    "express": "^4.22.3",
+    "nodemailer": "^10.6.7",
+    "qrcode": "^1.5.4",
+    "stripe": "^23.3.0"
+  }
+}
